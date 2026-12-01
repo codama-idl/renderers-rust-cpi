@@ -295,7 +295,7 @@ function getParsedInstructionArguments(
 
         return {
             ...argument,
-            displayName: accountsAndArgsConflicts.includes(argument.identifier)
+            displayName: accountsAndArgsConflicts.includes(snakeCase(argument.identifier))
                 ? `${snakeCase(argument.identifier)}_arg`
                 : snakeCase(argument.identifier),
             fixedSize,
@@ -339,8 +339,9 @@ function getLifetimeDeclarations(
 
 function getConflictsBetweenAccountsAndArguments(instructionNode: InstructionNode): string[] {
     const allNames = [
-        ...(instructionNode.accounts ?? []).map(account => account.identifier as string),
-        ...getInstructionDataFields(instructionNode).map(argument => argument.identifier as string),
+        // Compare the rendered names, since v2 identifiers keep their casing, e.g. `myAccount` and `my_account`.
+        ...(instructionNode.accounts ?? []).map(account => snakeCase(account.identifier)),
+        ...getInstructionDataFields(instructionNode).map(argument => snakeCase(argument.identifier)),
     ];
     const duplicates = allNames.filter((e, i, a) => a.indexOf(e) !== i);
     return [...new Set(duplicates)];

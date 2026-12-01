@@ -107,3 +107,60 @@ test('it renders names and docs of the Codama v2 standard', () => {
         'pub target_account:',
     ]);
 });
+
+test('it writes arguments with injected default values from the instruction struct', () => {
+    // Given an instruction with several arguments, one of which defaults to an injected value.
+    const node = rootNode(
+        programNode({
+            identifier: 'myProgram',
+            instructions: [
+                instructionNode({
+                    data: structTypeNode([
+                        structFieldTypeNode({ identifier: 'amount', type: integerTypeNode('u64') }),
+                        structFieldTypeNode({
+                            defaultValue: injectedValueNode({ key: 'bump' }),
+                            identifier: 'bump',
+                            type: integerTypeNode('u8'),
+                        }),
+                    ]),
+                    identifier: 'createVault',
+                }),
+            ],
+            publicKey: PUBLIC_KEY,
+        }),
+    );
+
+    // When we render it.
+    const renderMap = visit(node, getRenderMapVisitor());
+
+    // Then the bump is written from the struct field.
+    codeContains(getFromRenderMap(renderMap, 'instructions/create_vault.rs').content, 'uninit_data[8] = self.bump;');
+});
+
+test('it detects conflicts between accounts and arguments of different casings', () => {
+    // Given an account and an argument whose identifiers render to the same snake_case name.
+    const node = rootNode(
+        programNode({
+            identifier: 'myProgram',
+            instructions: [
+                instructionNode({
+                    accounts: [instructionAccountNode({ identifier: 'myAccount', isSigner: false, isWritable: false })],
+                    data: structTypeNode([
+                        structFieldTypeNode({ identifier: 'my_account', type: integerTypeNode('u8') }),
+                    ]),
+                    identifier: 'clash',
+                }),
+            ],
+            publicKey: PUBLIC_KEY,
+        }),
+    );
+
+    // When we render it.
+    const renderMap = visit(node, getRenderMapVisitor());
+
+    // Then the argument is suffixed so the struct fields do not collide.
+    codeContains(getFromRenderMap(renderMap, 'instructions/clash.rs').content, [
+        'pub my_account: &',
+        'pub my_account_arg: u8',
+    ]);
+});
