@@ -1,9 +1,9 @@
-import { CamelCaseString, snakeCase } from '@codama/nodes';
+import { snakeCase } from '@codama/fragments/casing';
 
 import { Fragment, fragment, getPageFragment, mergeFragments, RenderScope } from '../utils';
 
 export function getModPageFragment(
-    scope: Pick<RenderScope, 'dependencyMap'> & { items: { name: CamelCaseString }[] },
+    scope: Pick<RenderScope, 'dependencyMap'> & { items: { identifier: string }[] },
 ): Fragment | undefined {
     const imports = getModImportsFragment(scope.items);
     if (!imports) return;
@@ -11,16 +11,16 @@ export function getModPageFragment(
     return getPageFragment(imports, scope);
 }
 
-export function getModImportsFragment(items: { name: CamelCaseString }[]): Fragment | undefined {
+export function getModImportsFragment(items: { identifier: string }[]): Fragment | undefined {
     if (items.length === 0) return;
 
-    const sortedItems = items.slice().sort((a, b) => a.name.localeCompare(b.name));
+    const sortedItems = items.slice().sort((a, b) => a.identifier.localeCompare(b.identifier));
     const modStatements = mergeFragments(
-        sortedItems.map(item => fragment`pub mod r#${snakeCase(item.name)};`),
+        sortedItems.map(item => fragment`pub mod r#${snakeCase(item.identifier)};`),
         cs => cs.join('\n'),
     );
     const useStatements = mergeFragments(
-        sortedItems.map(item => fragment`pub use self::r#${snakeCase(item.name)}::*;`),
+        sortedItems.map(item => fragment`pub use self::r#${snakeCase(item.identifier)}::*;`),
         cs => cs.join('\n'),
     );
 

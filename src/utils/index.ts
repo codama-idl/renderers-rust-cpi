@@ -4,3 +4,4 @@ export * from './linkOverrides';
 export * from './options';
 export * from './importMap';
 export * from './traitOptions';
+export * from './typeNodes';
