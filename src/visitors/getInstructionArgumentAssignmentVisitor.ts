@@ -45,7 +45,7 @@ export function getInstructionArgumentAssignmentVisitor(argument: ParsedInstruct
 
                     if (numberType.format === 'u8') {
                         let value: Fragment;
-                        if (argument.defaultValue) {
+                        if (argument.resolvedDefaultValue) {
                             value = fragment`${argument.resolvedDefaultValue}`;
                         } else {
                             value = fragment`self.${argument.displayName}`;
@@ -53,7 +53,7 @@ export function getInstructionArgumentAssignmentVisitor(argument: ParsedInstruct
                         return [fragment`uninit_data[${offset}] = ${value};`, offset + 1];
                     } else {
                         let value: Fragment;
-                        if (argument.defaultValue) {
+                        if (argument.resolvedDefaultValue) {
                             value = fragment`${argument.resolvedDefaultValue}${numberType.format}`;
                         } else {
                             value = fragment`self.${argument.displayName}`;
@@ -78,7 +78,7 @@ export function getInstructionArgumentAssignmentVisitor(argument: ParsedInstruct
 
                 visitPublicKeyType() {
                     let value: Fragment;
-                    if (argument.defaultValue) {
+                    if (argument.resolvedDefaultValue) {
                         value = fragment`${argument.resolvedDefaultValue}`;
                     } else {
                         value = fragment`self.${argument.displayName}`;
@@ -107,7 +107,7 @@ export function getInstructionArgumentAssignmentVisitor(argument: ParsedInstruct
                     }
 
                     let value: Fragment;
-                    if (argument.defaultValue) {
+                    if (argument.resolvedDefaultValue) {
                         value = fragment`&${argument.resolvedDefaultValue}`;
                     } else {
                         value = fragment`self.${argument.displayName}.as_ref()`;
