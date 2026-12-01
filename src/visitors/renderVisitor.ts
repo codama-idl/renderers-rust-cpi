@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 
 import { logError, logWarn } from '@codama/errors';
-import { deleteDirectory, writeRenderMapVisitor } from '@codama/renderers-core';
+import { deleteDirectory, writeRenderMap } from '@codama/fragments';
 import { rootNodeVisitor, visit } from '@codama/visitors-core';
 
 import { RenderOptions } from '../utils';
@@ -15,7 +15,7 @@ export function renderVisitor(path: string, options: RenderOptions = {}) {
         }
 
         // Render the new files.
-        visit(root, writeRenderMapVisitor(getRenderMapVisitor(options), path));
+        writeRenderMap(visit(root, getRenderMapVisitor(options)), path);
 
         // format the code
         if (options.formatCode) {

@@ -1,4 +1,4 @@
-import { AccountNode, assertIsNode, camelCase, DefinedTypeNode, isNode, isScalarEnum } from '@codama/nodes';
+import { AccountNode, assertIsNode, DefinedTypeNode, isNode, isScalarEnum } from '@codama/nodes';
 
 import { Fragment, fragment, mergeFragmentImports } from './fragment';
 import { ImportMap } from './importMap';
@@ -67,10 +67,8 @@ export function getTraitsFromNode(node: AccountNode | DefinedTypeNode, userOptio
     if (nodeType === 'alias') return fragment``;
 
     // Find all the FQN traits for the node.
-    const sanitizedOverrides = Object.fromEntries(
-        Object.entries(options.overrides).map(([key, value]) => [camelCase(key), value]),
-    );
-    const nodeOverrides: string[] | undefined = sanitizedOverrides[node.name];
+    // Keys must match node identifiers exactly.
+    const nodeOverrides: string[] | undefined = options.overrides[node.identifier];
     const allTraits = nodeOverrides === undefined ? getDefaultTraits(nodeType, options) : nodeOverrides;
 
     // Wrap the traits in feature flags if necessary.

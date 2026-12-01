@@ -1,5 +1,13 @@
-import { getAllInstructionsWithSubs, getAllPrograms, snakeCase } from '@codama/nodes';
-import { createRenderMap, mergeRenderMaps } from '@codama/renderers-core';
+import { CODAMA_ERROR__VERSION_MISMATCH, CodamaError } from '@codama/errors';
+import { createRenderMap, mergeRenderMaps } from '@codama/fragments';
+import { snakeCase } from '@codama/fragments/casing';
+import {
+    CODAMA_VERSION,
+    getAllInstructionsWithSubs,
+    getAllPrograms,
+    getCodamaVersionMajor,
+    isNode,
+} from '@codama/nodes';
 import {
     extendVisitor,
     getByteSizeVisitor,
@@ -55,7 +63,7 @@ export function getRenderMapVisitor(options: GetRenderMapOptions = {}) {
                 visitInstruction(node) {
                     const instructionPath = stack.getPath('instructionNode');
                     return createRenderMap(
-                        `instructions/${snakeCase(node.name)}.rs`,
+                        `instructions/${snakeCase(node.identifier)}.rs`,
                         getInstructionPageFragment({ ...renderScope, instructionPath }),
                     );
                 },
@@ -90,10 +98,20 @@ export function getRenderMapVisitor(options: GetRenderMapOptions = {}) {
             }),
         v => recordNodeStackVisitor(v, stack),
         v => recordLinkablesOnFirstVisitVisitor(v, linkables),
-        // Rejects attributes that would be written into generated code as they are, e.g. sizes
-        // that are not numbers, before rendering anything.
+        // Trees of another major version of the Codama standard have other node kinds and attributes,
+        // so they are rejected before rendering anything. So are attributes that would be written
+        // into generated code as they are, e.g. sizes that are not numbers.
         v =>
             interceptFirstVisitVisitor(v, (node, next) => {
+                if (
+                    isNode(node, 'rootNode') &&
+                    getCodamaVersionMajor(node.version) !== getCodamaVersionMajor(CODAMA_VERSION)
+                ) {
+                    throw new CodamaError(CODAMA_ERROR__VERSION_MISMATCH, {
+                        codamaVersion: CODAMA_VERSION,
+                        rootVersion: node.version,
+                    });
+                }
                 assertValidRenderedAttributes(node);
                 return next(node);
             }),
