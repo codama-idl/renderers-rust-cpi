@@ -58,7 +58,7 @@
         "@solana/codecs-strings": "^8.6.0"
     },
     "devDependencies": {
-        "@changesets/changelog-github": "^1.0.0",
+        "@changesets/changelog-github": "^2.0.0",
         "@changesets/cli": "^3.0.0",
         "@codama/release-tools": "github:codama-idl/release-tools#v1.3.0",
         "@solana/eslint-config-solana": "^6.0.1",
