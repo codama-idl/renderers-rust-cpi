@@ -1,5 +1,5 @@
-import { Docs } from '@codama/nodes';
-import { BaseFragment, createFragmentTemplate } from '@codama/renderers-core';
+import { BaseFragment, createFragmentTemplate } from '@codama/fragments';
+import { getTextNodeContent, TextNode } from '@codama/nodes';
 
 import { ImportMap } from './importMap';
 import { RenderScope } from './options';
@@ -43,12 +43,24 @@ export function addFragmentImportAlias(fragment: Fragment, importName: string, a
     });
 }
 
-export function getDocblockFragment(lines: Docs, withLineJump = false, internal = false): Fragment {
+export function getDocblockFragment(
+    docs: string[] | TextNode | string | undefined,
+    withLineJump = false,
+    internal = false,
+): Fragment {
+    const lines = getDocLines(docs);
     const prefix = internal ? '//!' : '///';
     const lineJump = withLineJump ? '\n' : '';
     if (lines.length === 0) return fragment``;
     const prefixedLines = lines.map(line => (line ? `${prefix} ${line}` : prefix));
     return fragment`${prefixedLines.join('\n')}${lineJump}`;
+}
+
+/** Splits docs, either the `string | TextNode` docs of a v2 node or a list of lines, into lines. */
+function getDocLines(docs: string[] | TextNode | string | undefined): string[] {
+    if (Array.isArray(docs)) return docs;
+    const content = docs ? getTextNodeContent(docs) : '';
+    return content ? content.split('\n') : [];
 }
 
 export function getPageFragment(page: Fragment, scope: Pick<RenderScope, 'dependencyMap'>): Fragment {

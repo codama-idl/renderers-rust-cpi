@@ -1,4 +1,5 @@
-import { ProgramNode, snakeCase } from '@codama/nodes';
+import { snakeCase } from '@codama/fragments/casing';
+import { ProgramNode } from '@codama/nodes';
 import { pipe } from '@codama/visitors-core';
 
 import { addFragmentImports, Fragment, fragment, getPageFragment, mergeFragments, RenderScope } from '../utils';
@@ -17,7 +18,7 @@ export function getProgramModPageFragment(
 }
 
 function getProgramAddressFragment(program: ProgramNode): Fragment {
-    const name = snakeCase(program.name);
+    const name = snakeCase(program.identifier);
     return mergeFragments(
         [
             fragment`/// \`${name}\` program ID.`,

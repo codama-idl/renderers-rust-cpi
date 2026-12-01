@@ -1,9 +1,9 @@
 import { CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE, CodamaError } from '@codama/errors';
-import { isNode, REGISTERED_TYPE_NODE_KINDS } from '@codama/nodes';
-import { extendVisitor, pipe, staticVisitor, visit } from '@codama/visitors-core';
+import { REGISTERED_TYPE_NODE_KINDS } from '@codama/nodes';
+import { extendVisitor, pipe, staticVisitor } from '@codama/visitors-core';
 
 import type { ParsedInstructionArgument } from '../fragments';
-import { addFragmentImports, Fragment, fragment } from '../utils';
+import { addFragmentImports, Fragment, fragment, getSize } from '../utils';
 
 export function getInstructionArgumentAssignmentVisitor(argument: ParsedInstructionArgument, offset: number) {
     return pipe(
@@ -28,47 +28,21 @@ export function getInstructionArgumentAssignmentVisitor(argument: ParsedInstruct
                     return [fragment``, 0];
                 },
 
-                visitEnumEmptyVariantType() {
-                    return [fragment``, 0];
-                },
-
-                visitEnumStructVariantType() {
-                    return [fragment``, 0];
-                },
-
-                visitEnumTupleVariantType() {
-                    return [fragment``, 0];
-                },
-
                 visitEnumType() {
                     return [fragment``, 0];
                 },
 
-                visitFixedSizeType(fixedSizeType, { self }) {
-                    if (isNode(fixedSizeType.type, 'stringTypeNode')) {
-                        let value: Fragment;
-                        if (argument.defaultValue) {
-                            value = fragment`&${argument.resolvedDefaultValue}`;
-                        } else {
-                            value = fragment`self.${argument.displayName}.as_ref()`;
-                        }
-                        return [
-                            addFragmentImports(
-                                fragment`write_bytes(&mut uninit_data[${offset}..${offset + argument.fixedSize!}], ${value});`,
-                                ['super::write_bytes'],
-                            ),
-                            offset + argument.fixedSize!,
-                        ];
-                    }
-
-                    return visit(fixedSizeType.type, self);
-                },
-
-                visitMapType() {
+                visitEnumVariantType() {
                     return [fragment``, 0];
                 },
 
-                visitNumberType(numberType) {
+                visitIntegerType(numberType) {
+                    // A size-prefixed number is not written, as v1 skipped size-prefixed type nodes.
+                    const size = getSize(numberType);
+                    if (size !== null && typeof size !== 'number') {
+                        return [fragment``, 0];
+                    }
+
                     if (numberType.format === 'u8') {
                         let value: Fragment;
                         if (argument.defaultValue) {
@@ -94,6 +68,10 @@ export function getInstructionArgumentAssignmentVisitor(argument: ParsedInstruct
                     }
                 },
 
+                visitMapType() {
+                    return [fragment``, 0];
+                },
+
                 visitOptionType() {
                     return [fragment``, 0];
                 },
@@ -115,19 +93,32 @@ export function getInstructionArgumentAssignmentVisitor(argument: ParsedInstruct
                 },
 
                 visitRemainderOptionType(node) {
-                    throw new CodamaError(CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE, { kind: node.kind, node });
+                    throw new CodamaError(CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE, { path: [node] });
                 },
 
                 visitSetType() {
                     return [fragment``, 0];
                 },
 
-                visitSizePrefixType() {
-                    return [fragment``, 0];
-                },
+                visitStringType(stringType) {
+                    // Only fixed-size strings are written; other strings are not supported here yet.
+                    if (typeof getSize(stringType) !== 'number') {
+                        return [fragment``, 0];
+                    }
 
-                visitStringType() {
-                    return [fragment``, 0];
+                    let value: Fragment;
+                    if (argument.defaultValue) {
+                        value = fragment`&${argument.resolvedDefaultValue}`;
+                    } else {
+                        value = fragment`self.${argument.displayName}.as_ref()`;
+                    }
+                    return [
+                        addFragmentImports(
+                            fragment`write_bytes(&mut uninit_data[${offset}..${offset + argument.fixedSize!}], ${value});`,
+                            ['super::write_bytes'],
+                        ),
+                        offset + argument.fixedSize!,
+                    ];
                 },
 
                 visitStructFieldType() {
@@ -143,7 +134,7 @@ export function getInstructionArgumentAssignmentVisitor(argument: ParsedInstruct
                 },
 
                 visitZeroableOptionType(node) {
-                    throw new CodamaError(CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE, { kind: node.kind, node });
+                    throw new CodamaError(CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE, { path: [node] });
                 },
             }),
     );

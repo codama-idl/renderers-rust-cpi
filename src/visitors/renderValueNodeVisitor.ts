@@ -1,9 +1,9 @@
+import { pascalCase, snakeCase } from '@codama/fragments/casing';
 import {
     arrayValueNode,
     bytesValueNode,
+    integerValueNode,
     isNode,
-    numberValueNode,
-    pascalCase,
     RegisteredValueNode,
     ValueNode,
 } from '@codama/nodes';
@@ -44,7 +44,7 @@ export function renderValueNodeVisitor(
 
         visitBytesValue(node) {
             const bytes = getBytesFromBytesValueNode(node);
-            const numbers = Array.from(bytes).map(numberValueNode);
+            const numbers = Array.from(bytes).map(byte => integerValueNode(String(byte)));
             return visit(arrayValueNode(numbers), this);
         },
 
@@ -55,10 +55,10 @@ export function renderValueNodeVisitor(
             if (isNode(node.type, 'stringTypeNode') && isNode(node.value, 'stringValueNode')) {
                 return visit(bytesValueNode(node.type.encoding, node.value.string), this);
             }
-            if (isNode(node.type, 'numberTypeNode') && isNode(node.value, 'numberValueNode')) {
+            if (isNode(node.type, 'integerTypeNode') && isNode(node.value, 'integerValueNode')) {
                 const child = visit(node.value, this);
                 const { format, endian } = node.type;
-                const byteFunction = endian === 'le' ? 'to_le_bytes' : 'to_be_bytes';
+                const byteFunction = endian === 'be' ? 'to_be_bytes' : 'to_le_bytes';
                 return fragment`${child}${format}.${byteFunction}()`;
             }
             throw new Error('Unsupported constant value type.');
@@ -66,8 +66,8 @@ export function renderValueNodeVisitor(
 
         visitEnumValue(node) {
             const variantName = pascalCase(node.variant);
-            const enumName = addFragmentImports(fragment`${pascalCase(node.enum.name)}`, [
-                `${getImportFrom(node.enum)}::${pascalCase(node.enum.name)}`,
+            const enumName = addFragmentImports(fragment`${pascalCase(node.enum.identifier)}`, [
+                `${getImportFrom(node.enum)}::${pascalCase(node.enum.identifier)}`,
             ]);
             if (!node.value) return fragment`${enumName}::${variantName}`;
 
@@ -75,10 +75,19 @@ export function renderValueNodeVisitor(
             return fragment`${enumName}::${variantName} ${fields}`;
         },
 
+        visitFloatValue(node) {
+            // Rust float literals need a decimal point, e.g. `1.0` rather than `1`.
+            return fragment`${/^-?\d+$/.test(node.value) ? `${node.value}.0` : node.value}`;
+        },
+
         visitInjectedValue() {
             // An injected value is resolved by key from a surrounding provider at a later stage,
             // so it has no concrete Rust rendering here.
             throw new Error('Unsupported injected value node.');
+        },
+
+        visitIntegerValue(node) {
+            return fragment`${node.value}`;
         },
 
         visitMapEntryValue(node) {
@@ -97,10 +106,6 @@ export function renderValueNodeVisitor(
 
         visitNoneValue() {
             return fragment`None`;
-        },
-
-        visitNumberValue(node) {
-            return fragment`${node.number}`;
         },
 
         visitPublicKeyValue(node) {
@@ -128,7 +133,7 @@ export function renderValueNodeVisitor(
 
         visitStructFieldValue(node) {
             const structValue = visit(node.value, this);
-            return fragment`${node.name}: ${structValue}`;
+            return fragment`${snakeCase(node.identifier)}: ${structValue}`;
         },
 
         visitStructValue(node) {
