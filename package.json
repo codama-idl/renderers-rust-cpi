@@ -51,10 +51,10 @@
         "test:unit": "vitest run"
     },
     "dependencies": {
-        "@codama/errors": "2.0.0-rc.0",
-        "@codama/fragments": "2.0.0-rc.0",
-        "@codama/nodes": "2.0.0-rc.0",
-        "@codama/visitors-core": "2.0.0-rc.0",
+        "@codama/errors": "2.0.0-rc.1",
+        "@codama/fragments": "2.0.0-rc.1",
+        "@codama/nodes": "2.0.0-rc.1",
+        "@codama/visitors-core": "2.0.0-rc.1",
         "@solana/codecs-strings": "^8.6.0"
     },
     "devDependencies": {
