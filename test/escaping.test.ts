@@ -248,6 +248,7 @@ describe('rendered attributes', () => {
         ],
         ['a fractional fixed count', () => argument(arrayTypeNode(numberTypeNode('u8'), fixedCountNode(1.5)))],
         ['a negative fixed size', () => argument(fixedSizeTypeNode(stringTypeNode('utf8'), -1))],
+        ['a null fixed size', () => argument(fixedSizeTypeNode(stringTypeNode('utf8'), null as unknown as number))],
         ['a number format', () => argument(numberTypeNode('u8; evil()' as 'u8'))],
         [
             'a number value',
