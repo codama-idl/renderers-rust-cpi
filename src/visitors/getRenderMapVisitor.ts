@@ -3,6 +3,7 @@ import { createRenderMap, mergeRenderMaps } from '@codama/renderers-core';
 import {
     extendVisitor,
     getByteSizeVisitor,
+    interceptFirstVisitVisitor,
     LinkableDictionary,
     NodeStack,
     pipe,
@@ -14,7 +15,14 @@ import {
 
 import { getInstructionPageFragment, getProgramModPageFragment, getRootModPageFragment } from '../fragments';
 import { getInstructionModPageFragment } from '../fragments/instructionModPage';
-import { Fragment, getImportFromFactory, GetRenderMapOptions, getTraitsFromNodeFactory, RenderScope } from '../utils';
+import {
+    assertValidRenderedAttributes,
+    Fragment,
+    getImportFromFactory,
+    GetRenderMapOptions,
+    getTraitsFromNodeFactory,
+    RenderScope,
+} from '../utils';
 import { getTypeManifestVisitor } from './getTypeManifestVisitor';
 
 export function getRenderMapVisitor(options: GetRenderMapOptions = {}) {
@@ -82,5 +90,12 @@ export function getRenderMapVisitor(options: GetRenderMapOptions = {}) {
             }),
         v => recordNodeStackVisitor(v, stack),
         v => recordLinkablesOnFirstVisitVisitor(v, linkables),
+        // Rejects attributes that would be written into generated code as they are, e.g. sizes
+        // that are not numbers, before rendering anything.
+        v =>
+            interceptFirstVisitVisitor(v, (node, next) => {
+                assertValidRenderedAttributes(node);
+                return next(node);
+            }),
     );
 }

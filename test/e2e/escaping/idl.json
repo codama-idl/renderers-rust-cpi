@@ -1,0 +1,66 @@
+{
+  "kind": "rootNode",
+  "standard": "codama",
+  "version": "1.9.2",
+  "program": {
+    "kind": "programNode",
+    "name": "escaping",
+    "publicKey": "Esc4pe1111111111111111111111111111111111111",
+    "version": "0.0.0",
+    "docs": [
+      "Program with docs that try to escape their doc comments."
+    ],
+    "instructions": [
+      {
+        "kind": "instructionNode",
+        "name": "hostileDocs",
+        "docs": [
+          "Testing docs that try to end their doc comments"
+        ],
+        "optionalAccountStrategy": "programId",
+        "accounts": [
+          {
+            "kind": "instructionAccountNode",
+            "name": "authority",
+            "isWritable": false,
+            "isSigner": true,
+            "isOptional": false,
+            "docs": [
+              "The authority.\n}\ncompile_error!(\"Docs escaped their doc comment (LF).\");\nstruct Escaped {",
+              "```\ncompile_error!(\"Docs from the IDL ran as a doctest\");\n```",
+              "",
+              "    compile_error!(\"Indented docs from the IDL ran as a doctest\");"
+            ]
+          }
+        ],
+        "arguments": [
+          {
+            "kind": "instructionArgumentNode",
+            "name": "amount",
+            "docs": [
+              "The amount.\r\ncompile_error!(\"Docs escaped their doc comment (CRLF).\");\r\n"
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u64",
+              "endian": "le"
+            }
+          },
+          {
+            "kind": "instructionArgumentNode",
+            "name": "nonce",
+            "docs": [
+              "The nonce.\rcompile_error!(\"Docs escaped their doc comment (CR).\");",
+              "Braces {} and backslashes \\ stay as they are."
+            ],
+            "type": {
+              "kind": "numberTypeNode",
+              "format": "u32",
+              "endian": "le"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
