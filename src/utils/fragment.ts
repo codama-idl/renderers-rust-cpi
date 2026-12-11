@@ -43,12 +43,37 @@ export function addFragmentImportAlias(fragment: Fragment, importName: string, a
     });
 }
 
-export function getDocblockFragment(lines: Docs, withLineJump = false, internal = false): Fragment {
-    const prefix = internal ? '//!' : '///';
+/**
+ * Renders documentation from the IDL as a `doc` attribute that rustdoc does not collect
+ * doctests from, or an empty fragment when there is nothing to document.
+ *
+ * Docs come from the IDL, so code blocks within them must not run as doctests when the
+ * crate holding the generated code is tested. The attribute is still applied when
+ * building documentation, so docs remain visible to `cargo doc` and editors.
+ *
+ * @example
+ * ```ts
+ * getDocblockFragment(['Hello', 'World']); // #[cfg_attr(not(doctest), doc = "Hello\nWorld")]
+ * ```
+ */
+export function getDocblockFragment(docs: Docs, withLineJump = false): Fragment {
     const lineJump = withLineJump ? '\n' : '';
+    const lines = getDocsLines(docs);
     if (lines.length === 0) return fragment``;
-    const prefixedLines = lines.map(line => (line ? `${prefix} ${line}` : prefix));
-    return fragment`${prefixedLines.join('\n')}${lineJump}`;
+    return fragment`#[cfg_attr(not(doctest), doc = ${getRustStringLiteral(lines.join('\n'))})]${lineJump}`;
+}
+
+/**
+ * The lines of the given documentation, splitting items on line breaks, i.e. `\r\n`, `\r`
+ * or `\n`, so that every kind of line break renders the same.
+ *
+ * @example
+ * ```ts
+ * getDocsLines(['First line.\nSecond line.']); // ['First line.', 'Second line.']
+ * ```
+ */
+export function getDocsLines(docs: Docs): string[] {
+    return docs.flatMap(item => item.replace(/(?:\r\n|\r|\n)$/, '').split(/\r\n|\r|\n/));
 }
 
 export function getPageFragment(page: Fragment, scope: Pick<RenderScope, 'dependencyMap'>): Fragment {
@@ -59,7 +84,41 @@ export function getPageFragment(page: Fragment, scope: Pick<RenderScope, 'depend
         '',
         '<https://github.com/codama-idl/codama>',
     ];
-    const header = getDocblockFragment(docs, false, true);
+    const header = fragment`${docs.map(line => (line ? `//! ${line}` : '//!')).join('\n')}`;
     const imports = page.imports.isEmpty() ? undefined : fragment`${page.imports.toString(scope.dependencyMap)}`;
     return mergeFragments([header, imports, page], cs => cs.join('\n\n'));
+}
+
+/**
+ * Renders a string as a Rust string literal, escaping quotes, backslashes, line breaks and
+ * other control or invisible characters, so that values from the IDL, e.g. addresses, cannot
+ * end the literal. `JSON.stringify` cannot be used for this since Rust writes Unicode
+ * escapes as `\u{7f}` rather than `\u007f`.
+ *
+ * Lone surrogates have no Rust representation, so they are escaped as `\u{d800}`-style
+ * escapes that the Rust compiler rejects, rather than being silently replaced.
+ *
+ * The returned literal must not be used as a format string, e.g. in `format!` or `msg!`,
+ * since braces are not escaped.
+ *
+ * @example
+ * ```ts
+ * getRustStringLiteral('Say "hi"\n'); // "Say \"hi\"\n"
+ * ```
+ */
+export function getRustStringLiteral(value: string): string {
+    return `"${value.replace(/[\\"\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, escapeRustCharacter)}"`;
+}
+
+const RUST_CHARACTER_ESCAPES: Record<string, string> = {
+    '\0': '\\0',
+    '\t': '\\t',
+    '\n': '\\n',
+    '\r': '\\r',
+    '"': '\\"',
+    '\\': '\\\\',
+};
+
+function escapeRustCharacter(character: string): string {
+    return RUST_CHARACTER_ESCAPES[character] ?? `\\u{${character.codePointAt(0)!.toString(16)}}`;
 }

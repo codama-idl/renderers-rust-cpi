@@ -5,6 +5,7 @@ import {
     numberValueNode,
     pascalCase,
     RegisteredValueNode,
+    snakeCase,
     ValueNode,
 } from '@codama/nodes';
 import { visit, Visitor } from '@codama/visitors-core';
@@ -15,6 +16,7 @@ import {
     fragment,
     getBytesFromBytesValueNode,
     GetImportFromFunction,
+    getRustStringLiteral,
     mergeFragments,
 } from '../utils';
 
@@ -104,7 +106,9 @@ export function renderValueNodeVisitor(
         },
 
         visitPublicKeyValue(node) {
-            return addFragmentImports(fragment`pubkey!("${node.publicKey}")`, ['solana_program::pubkey']);
+            return addFragmentImports(fragment`pubkey!(${getRustStringLiteral(node.publicKey)})`, [
+                'solana_program::pubkey',
+            ]);
         },
 
         visitSetValue(node) {
@@ -122,13 +126,13 @@ export function renderValueNodeVisitor(
 
         visitStringValue(node) {
             return useStr
-                ? fragment`${JSON.stringify(node.string)}`
-                : fragment`String::from(${JSON.stringify(node.string)})`;
+                ? fragment`${getRustStringLiteral(node.string)}`
+                : fragment`String::from(${getRustStringLiteral(node.string)})`;
         },
 
         visitStructFieldValue(node) {
             const structValue = visit(node.value, this);
-            return fragment`${node.name}: ${structValue}`;
+            return fragment`${snakeCase(node.name)}: ${structValue}`;
         },
 
         visitStructValue(node) {
