@@ -1,13 +1,6 @@
-import { logWarn } from '@codama/errors';
-import {
-    InstructionArgumentNode,
-    InstructionNode,
-    isNode,
-    pascalCase,
-    snakeCase,
-    SnakeCaseString,
-    VALUE_NODES,
-} from '@codama/nodes';
+import { CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE, CodamaError, logWarn } from '@codama/errors';
+import { pascalCase, snakeCase } from '@codama/fragments/casing';
+import { InstructionNode, isNode, StructFieldTypeNode } from '@codama/nodes';
 import { getLastNodeFromPath, NodePath, visit } from '@codama/visitors-core';
 
 import {
@@ -16,6 +9,8 @@ import {
     fragment,
     getDocblockFragment,
     getPageFragment,
+    hasTransforms,
+    isLiteralValueNode,
     mergeFragments,
     RenderScope,
 } from '../utils';
@@ -36,7 +31,7 @@ export function getInstructionPageFragment(
     if ((instructionNode.accounts ?? []).some(account => account.isOptional)) {
         throw new Error(
             `Optional instruction accounts are not yet supported by the Rust CPI renderer ` +
-                `(instruction: ${instructionNode.name}).`,
+                `(instruction: ${instructionNode.identifier}).`,
         );
     }
 
@@ -44,7 +39,7 @@ export function getInstructionPageFragment(
     const accountsAndArgsConflicts = getConflictsBetweenAccountsAndArguments(instructionNode);
     if (accountsAndArgsConflicts.length > 0) {
         logWarn(
-            `[Rust] Accounts and args of instruction [${instructionNode.name}] have the following ` +
+            `[Rust] Accounts and args of instruction [${instructionNode.identifier}] have the following ` +
                 `conflicting attributes [${accountsAndArgsConflicts.join(', ')}]. ` +
                 `Thus, the conflicting arguments will be suffixed with "_arg". ` +
                 'You may want to rename the conflicting attributes.',
@@ -88,8 +83,8 @@ function getInstructionStructFragment(
 ) {
     const accountsFragment = mergeFragments(
         (instructionNode.accounts ?? []).map(account => {
-            const docs = getDocblockFragment(account.docs ?? [], true);
-            const name = snakeCase(account.name);
+            const docs = getDocblockFragment(account.docs, true);
+            const name = snakeCase(account.identifier);
             const type = addFragmentImports(
                 account.isSigner === 'either' ? fragment`(&'a AccountInfo, bool)` : fragment`&'a AccountInfo`,
                 ['pinocchio::account_info::AccountInfo'],
@@ -106,15 +101,15 @@ function getInstructionStructFragment(
         instructionArguments
             .filter(arg => !arg.resolvedDefaultValue)
             .map(arg => {
-                const docs = getDocblockFragment(arg.docs ?? [], true);
+                const docs = getDocblockFragment(arg.docs, true);
                 const lifetime = arg.lifetime ? `&'${arg.lifetime} ` : '';
                 return fragment`${docs}pub ${arg.displayName}: ${lifetime}${arg.manifest.type},`;
             }),
         cs => cs.join('\n'),
     );
 
-    return fragment`/// Helper for cross-program invocations of \`${snakeCase(instructionNode.name)}\` instruction.
-pub struct ${pascalCase(instructionNode.name)}${structLifetimes} {
+    return fragment`/// Helper for cross-program invocations of \`${snakeCase(instructionNode.identifier)}\` instruction.
+pub struct ${pascalCase(instructionNode.identifier)}${structLifetimes} {
   ${accountsFragment}
   ${argumentsFragment}
 }`;
@@ -130,7 +125,7 @@ function getInstructionImplFragment(
 ) {
     const accountMetasFragment = mergeFragments(
         (instructionNode.accounts ?? []).map(account => {
-            const name = snakeCase(account.name);
+            const name = snakeCase(account.identifier);
             const isWritable = account.isWritable ? 'true' : 'false';
             const accountMetaArguments =
                 account.isSigner === 'either'
@@ -143,7 +138,7 @@ function getInstructionImplFragment(
 
     const accountsFragment = mergeFragments(
         (instructionNode.accounts ?? []).map(account => {
-            const name = snakeCase(account.name);
+            const name = snakeCase(account.identifier);
             return fragment`&self.${name},`;
         }),
         cs => cs.join('\n'),
@@ -157,7 +152,7 @@ function getInstructionImplFragment(
     const structLifetimes = getLifetimeDeclarations(instructionNode, instructionArguments, true);
 
     return addFragmentImports(
-        fragment`impl ${pascalCase(instructionNode.name)}${structLifetimes} {
+        fragment`impl ${pascalCase(instructionNode.identifier)}${structLifetimes} {
     #[inline(always)]
     pub fn invoke(&self) -> ProgramResult {
         self.invoke_signed(&[])
@@ -238,6 +233,9 @@ function getInstructionDataFromSingleArgumentFragment(
     if (instructionArguments.length !== 1) return;
     const argument = instructionArguments[0];
 
+    // Types with transforms, e.g. size-prefixed strings, are written into the data buffer instead.
+    if (hasTransforms(argument.type)) return;
+
     if (isNode(argument.type, 'bytesTypeNode')) {
         return argument.resolvedDefaultValue
             ? fragment`let data = &${argument.resolvedDefaultValue};`
@@ -251,7 +249,7 @@ function getInstructionDataFromSingleArgumentFragment(
     }
 
     // When there is a single byte argument, the instruction data is a single-element byte array.
-    if (isNode(argument.type, 'numberTypeNode') && argument.type.format === 'u8') {
+    if (isNode(argument.type, 'integerTypeNode') && argument.type.format === 'u8') {
         return argument.resolvedDefaultValue
             ? fragment`let data = &[${argument.resolvedDefaultValue}${argument.type.format}];`
             : fragment`let data = &[self.${argument.displayName}];`;
@@ -260,9 +258,9 @@ function getInstructionDataFromSingleArgumentFragment(
     // When there is a single number (e.g., `u16`, `u32`, `u64`) argument, the instruction data is the
     // little-endian representation of the number.
     if (
-        isNode(argument.type, 'numberTypeNode') &&
+        isNode(argument.type, 'integerTypeNode') &&
         argument.type.format !== 'shortU16' &&
-        argument.type.endian === 'le'
+        argument.type.endian !== 'be'
     ) {
         return argument.resolvedDefaultValue
             ? fragment`let data = &${argument.resolvedDefaultValue}${argument.type.format}.to_le_bytes();`
@@ -270,8 +268,8 @@ function getInstructionDataFromSingleArgumentFragment(
     }
 }
 
-export type ParsedInstructionArgument = InstructionArgumentNode & {
-    displayName: SnakeCaseString;
+export type ParsedInstructionArgument = StructFieldTypeNode & {
+    displayName: string;
     fixedSize: number | null;
     lifetime: string | null;
     manifest: TypeManifest;
@@ -288,23 +286,23 @@ function getParsedInstructionArguments(
     const argumentVisitor = getTypeManifestVisitor({
         ...scope,
         nestedStruct: true,
-        parentName: `${pascalCase(instructionNode.name)}InstructionData`,
+        parentName: `${pascalCase(instructionNode.identifier)}InstructionData`,
     });
 
-    return (instructionNode.arguments ?? []).map(argument => {
+    return getInstructionDataFields(instructionNode).map(argument => {
         const fixedSize = visit(argument.type, scope.byteSizeVisitor);
         const shouldUseLifetime = fixedSize === null || fixedSize > 8;
 
         return {
             ...argument,
-            displayName: accountsAndArgsConflicts.includes(argument.name)
-                ? (`${snakeCase(argument.name)}_arg` as SnakeCaseString)
-                : snakeCase(argument.name),
+            displayName: accountsAndArgsConflicts.includes(snakeCase(argument.identifier))
+                ? `${snakeCase(argument.identifier)}_arg`
+                : snakeCase(argument.identifier),
             fixedSize,
             lifetime: shouldUseLifetime ? lifetimeIterator.next().value : null,
             manifest: visit(argument.type, argumentVisitor),
             resolvedDefaultValue:
-                !!argument.defaultValue && isNode(argument.defaultValue, VALUE_NODES)
+                !!argument.defaultValue && isLiteralValueNode(argument.defaultValue)
                     ? renderValueNode(argument.defaultValue, scope.getImportFrom)
                     : null,
             resolvedInnerOptionType: isNode(argument.type, 'optionTypeNode')
@@ -341,9 +339,20 @@ function getLifetimeDeclarations(
 
 function getConflictsBetweenAccountsAndArguments(instructionNode: InstructionNode): string[] {
     const allNames = [
-        ...(instructionNode.accounts ?? []).map(account => account.name),
-        ...(instructionNode.arguments ?? []).map(argument => argument.name),
+        // Compare the rendered names, since v2 identifiers keep their casing, e.g. `myAccount` and `my_account`.
+        ...(instructionNode.accounts ?? []).map(account => snakeCase(account.identifier)),
+        ...getInstructionDataFields(instructionNode).map(argument => snakeCase(argument.identifier)),
     ];
     const duplicates = allNames.filter((e, i, a) => a.indexOf(e) !== i);
     return [...new Set(duplicates)];
+}
+
+/**
+ * The fields of the instruction data, which is either absent or a struct.
+ * Instruction data linking to a defined type is not supported.
+ */
+function getInstructionDataFields(instruction: InstructionNode): StructFieldTypeNode[] {
+    if (!instruction.data) return [];
+    if (isNode(instruction.data, 'structTypeNode')) return instruction.data.fields ?? [];
+    throw new CodamaError(CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE, { path: [instruction, instruction.data] });
 }

@@ -1,5 +1,5 @@
-import { Docs } from '@codama/nodes';
-import { BaseFragment, createFragmentTemplate } from '@codama/renderers-core';
+import { BaseFragment, createFragmentTemplate } from '@codama/fragments';
+import { getTextNodeContent, TextNode } from '@codama/nodes';
 
 import { ImportMap } from './importMap';
 import { RenderScope } from './options';
@@ -56,7 +56,7 @@ export function addFragmentImportAlias(fragment: Fragment, importName: string, a
  * getDocblockFragment(['Hello', 'World']); // #[cfg_attr(not(doctest), doc = "Hello\nWorld")]
  * ```
  */
-export function getDocblockFragment(docs: Docs, withLineJump = false): Fragment {
+export function getDocblockFragment(docs: string[] | TextNode | string | undefined, withLineJump = false): Fragment {
     const lineJump = withLineJump ? '\n' : '';
     const lines = getDocsLines(docs);
     if (lines.length === 0) return fragment``;
@@ -64,16 +64,19 @@ export function getDocblockFragment(docs: Docs, withLineJump = false): Fragment 
 }
 
 /**
- * The lines of the given documentation, splitting items on line breaks, i.e. `\r\n`, `\r`
- * or `\n`, so that every kind of line break renders the same.
+ * The lines of the given documentation, either the `string | TextNode` docs of a node or a
+ * list of lines, splitting them on line breaks, i.e. `\r\n`, `\r` or `\n`, so that every
+ * kind of line break renders the same.
  *
  * @example
  * ```ts
  * getDocsLines(['First line.\nSecond line.']); // ['First line.', 'Second line.']
  * ```
  */
-export function getDocsLines(docs: Docs): string[] {
-    return docs.flatMap(item => item.replace(/(?:\r\n|\r|\n)$/, '').split(/\r\n|\r|\n/));
+export function getDocsLines(docs: string[] | TextNode | string | undefined): string[] {
+    const content = Array.isArray(docs) ? undefined : docs ? getTextNodeContent(docs) : '';
+    const items = Array.isArray(docs) ? docs : content ? [content] : [];
+    return items.flatMap(item => item.replace(/(?:\r\n|\r|\n)$/, '').split(/\r\n|\r|\n/));
 }
 
 export function getPageFragment(page: Fragment, scope: Pick<RenderScope, 'dependencyMap'>): Fragment {

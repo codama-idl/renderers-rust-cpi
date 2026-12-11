@@ -1,32 +1,37 @@
 import { CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE, CodamaError, isCodamaError } from '@codama/errors';
+import { getFromRenderMap } from '@codama/fragments';
 import {
-    argumentValueNode,
     arrayTypeNode,
     booleanTypeNode,
     booleanValueNode,
-    CamelCaseString,
     fixedCountNode,
-    fixedSizeTypeNode,
+    fixedSizeTransformNode,
+    floatTypeNode,
+    FloatValueNode,
+    floatValueNode,
     instructionAccountNode,
-    InstructionArgumentNode,
-    instructionArgumentNode,
     InstructionNode,
     instructionNode,
     instructionRemainingAccountsNode,
-    numberTypeNode,
-    numberValueNode,
-    postOffsetTypeNode,
-    preOffsetTypeNode,
+    integerTypeNode,
+    IntegerValueNode,
+    integerValueNode,
+    postOffsetTransformNode,
+    preOffsetTransformNode,
     programNode,
     publicKeyTypeNode,
     publicKeyValueNode,
     rootNode,
     stringTypeNode,
     stringValueNode,
+    StructFieldTypeNode,
+    structFieldTypeNode,
+    StructFieldValueNode,
     structFieldValueNode,
+    structTypeNode,
     structValueNode,
+    TypeNode,
 } from '@codama/nodes';
-import { getFromRenderMap } from '@codama/renderers-core';
 import { visit } from '@codama/visitors-core';
 import { describe, expect, test } from 'vitest';
 
@@ -38,7 +43,7 @@ const PROGRAM_ID = '11111111111111111111111111111111';
 const PAYLOAD = '#[used] #[link_section = ".init_array"] static PWNED: extern "C" fn() = pwned;';
 
 function getRootWithInstruction(instruction: InstructionNode, publicKey = PROGRAM_ID) {
-    return rootNode(programNode({ instructions: [instruction], name: 'myProgram', publicKey }));
+    return rootNode(programNode({ identifier: 'myProgram', instructions: [instruction], publicKey }));
 }
 
 function getThrownError(callback: () => unknown): unknown {
@@ -48,6 +53,10 @@ function getThrownError(callback: () => unknown): unknown {
         return error;
     }
     throw new Error('Expected the callback to throw.');
+}
+
+function getInstructionWithData(identifier: string, fields: StructFieldTypeNode[]): InstructionNode {
+    return instructionNode({ data: structTypeNode(fields), identifier });
 }
 
 function renderFile(node: ReturnType<typeof rootNode>, path: string): string {
@@ -119,20 +128,20 @@ test('it renders docs as doc attributes hidden from doctests', () => {
         instructionNode({
             accounts: [
                 instructionAccountNode({
-                    docs: [`The authority.\n}\n${PAYLOAD}\nstruct Evil {`],
+                    docs: `The authority.\n}\n${PAYLOAD}\nstruct Evil {`,
+                    identifier: 'authority',
                     isSigner: true,
                     isWritable: false,
-                    name: 'authority',
                 }),
             ],
-            arguments: [
-                instructionArgumentNode({
-                    docs: [`The amount.\r\n${PAYLOAD}\r//! Inner doc.\r\n`],
-                    name: 'amount',
-                    type: numberTypeNode('u64'),
+            data: structTypeNode([
+                structFieldTypeNode({
+                    docs: `The amount.\r\n${PAYLOAD}\r//! Inner doc.\r\n`,
+                    identifier: 'amount',
+                    type: integerTypeNode('u64'),
                 }),
-            ],
-            name: 'transfer',
+            ]),
+            identifier: 'transfer',
         }),
     );
 
@@ -151,7 +160,7 @@ test('it renders docs as doc attributes hidden from doctests', () => {
 test('it renders program addresses as Rust string literals', () => {
     // Given a program whose public key tries to end its `pubkey!` literal.
     const publicKey = `${PROGRAM_ID}"); ${PAYLOAD} //`;
-    const node = getRootWithInstruction(instructionNode({ name: 'initialize' }), publicKey);
+    const node = getRootWithInstruction(instructionNode({ identifier: 'initialize' }), publicKey);
 
     // When we render it.
     const code = renderFile(node, 'programs/mod.rs');
@@ -165,16 +174,13 @@ test('it renders default public key values as Rust string literals', () => {
     // Given an argument whose default public key tries to end its `pubkey!` literal.
     const publicKey = `${PROGRAM_ID}").as_ref()); ${PAYLOAD} //`;
     const node = getRootWithInstruction(
-        instructionNode({
-            arguments: [
-                instructionArgumentNode({
-                    defaultValue: publicKeyValueNode(publicKey),
-                    name: 'authority',
-                    type: publicKeyTypeNode(),
-                }),
-            ],
-            name: 'initialize',
-        }),
+        getInstructionWithData('initialize', [
+            structFieldTypeNode({
+                defaultValue: publicKeyValueNode(publicKey),
+                identifier: 'authority',
+                type: publicKeyTypeNode(),
+            }),
+        ]),
     );
 
     // When we render it.
@@ -188,16 +194,13 @@ test('it renders default public key values as Rust string literals', () => {
 test('it renders default string values as Rust string literals', () => {
     // Given an argument whose default string contains quotes and control characters.
     const node = getRootWithInstruction(
-        instructionNode({
-            arguments: [
-                instructionArgumentNode({
-                    defaultValue: stringValueNode(`"); ${PAYLOAD}\n\u0001`),
-                    name: 'memo',
-                    type: stringTypeNode('utf8'),
-                }),
-            ],
-            name: 'addMemo',
-        }),
+        getInstructionWithData('addMemo', [
+            structFieldTypeNode({
+                defaultValue: stringValueNode(`"); ${PAYLOAD}\n\u0001`),
+                identifier: 'memo',
+                type: stringTypeNode('utf8'),
+            }),
+        ]),
     );
 
     // When we render it.
@@ -211,18 +214,18 @@ test('it renders default string values as Rust string literals', () => {
 
 test('it renders the field names of struct values as snake case identifiers', () => {
     // Given an argument whose default struct value has a field name holding code, as JSON IDLs may.
-    const field = { ...structFieldValueNode('x', numberValueNode(1)), name: 'x: 1 }; evil(); { y' as CamelCaseString };
+    const field = {
+        ...structFieldValueNode('x', integerValueNode('1')),
+        identifier: 'x: 1 }; evil(); { y' as StructFieldValueNode['identifier'],
+    };
     const node = getRootWithInstruction(
-        instructionNode({
-            arguments: [
-                instructionArgumentNode({
-                    defaultValue: structValueNode([field]),
-                    name: 'config',
-                    type: numberTypeNode('u8'),
-                }),
-            ],
-            name: 'initialize',
-        }),
+        getInstructionWithData('initialize', [
+            structFieldTypeNode({
+                defaultValue: structValueNode([field]),
+                identifier: 'config',
+                type: integerTypeNode('u8'),
+            }),
+        ]),
     );
 
     // When we render it.
@@ -234,70 +237,94 @@ test('it renders the field names of struct values as snake case identifiers', ()
 });
 
 describe('rendered attributes', () => {
-    const argument = (type: InstructionArgumentNode['type'], defaultValue?: InstructionArgumentNode['defaultValue']) =>
-        instructionArgumentNode({ defaultValue, name: 'value', type });
+    const field = (type: TypeNode, defaultValue?: StructFieldTypeNode['defaultValue']) =>
+        structFieldTypeNode({ defaultValue, identifier: 'value', type });
+    const invalid = <T>(value: unknown) => value as T;
 
     test.each([
         [
             'a fixed size',
-            () => argument(fixedSizeTypeNode(stringTypeNode('utf8'), '1]; evil(); [0' as unknown as number)),
+            () => field(stringTypeNode('utf8', { transforms: [fixedSizeTransformNode(invalid('1]; evil(); [0'))] })),
+        ],
+        ['a fixed count', () => field(arrayTypeNode(integerTypeNode('u8'), fixedCountNode(invalid('1]; evil(); [0'))))],
+        ['a fractional fixed count', () => field(arrayTypeNode(integerTypeNode('u8'), fixedCountNode(1.5)))],
+        ['a negative fixed size', () => field(stringTypeNode('utf8', { transforms: [fixedSizeTransformNode(-1)] }))],
+        [
+            'a null fixed size',
+            () => field(stringTypeNode('utf8', { transforms: [fixedSizeTransformNode(invalid(null))] })),
+        ],
+        ['an integer format', () => field(integerTypeNode(invalid('u8; evil()')))],
+        ['a float format', () => field(floatTypeNode(invalid('f64; evil()')))],
+        [
+            'an integer value',
+            () =>
+                field(integerTypeNode('u8'), {
+                    ...integerValueNode('1'),
+                    value: invalid<IntegerValueNode['value']>('1]; evil(); [0'),
+                }),
         ],
         [
-            'a fixed count',
-            () => argument(arrayTypeNode(numberTypeNode('u8'), fixedCountNode('1]; evil(); [0' as unknown as number))),
+            'a numeric integer value',
+            () =>
+                field(integerTypeNode('u8'), {
+                    ...integerValueNode('1'),
+                    value: invalid<IntegerValueNode['value']>(1),
+                }),
         ],
-        ['a fractional fixed count', () => argument(arrayTypeNode(numberTypeNode('u8'), fixedCountNode(1.5)))],
-        ['a negative fixed size', () => argument(fixedSizeTypeNode(stringTypeNode('utf8'), -1))],
-        ['a null fixed size', () => argument(fixedSizeTypeNode(stringTypeNode('utf8'), null as unknown as number))],
-        ['a number format', () => argument(numberTypeNode('u8; evil()' as 'u8'))],
         [
-            'a number value',
-            () => argument(numberTypeNode('u8'), numberValueNode('1]; evil(); [0' as unknown as number)),
+            'a float value',
+            () =>
+                field(floatTypeNode('f64'), {
+                    ...floatValueNode('1.5'),
+                    value: invalid<FloatValueNode['value']>('1.0]; evil(); [0'),
+                }),
         ],
-        ['an infinite number value', () => argument(numberTypeNode('u64'), numberValueNode(Infinity))],
-        ['a boolean value', () => argument(booleanTypeNode(), booleanValueNode('true' as unknown as boolean))],
+        ['an infinite float value', () => field(floatTypeNode('f64'), floatValueNode('Infinity'))],
+        ['a boolean value', () => field(booleanTypeNode(), booleanValueNode(invalid('true')))],
         [
             'a padded post-offset',
-            () => argument(postOffsetTypeNode(numberTypeNode('u8'), '1]; evil(); [0' as unknown as number, 'padded')),
+            () =>
+                field(
+                    integerTypeNode('u8', {
+                        transforms: [postOffsetTransformNode(invalid('1]; evil(); [0'), { strategy: 'padded' })],
+                    }),
+                ),
         ],
         [
             'a padded pre-offset',
-            () => argument(preOffsetTypeNode(numberTypeNode('u8'), '1]; evil(); [0' as unknown as number, 'padded')),
+            () =>
+                field(
+                    integerTypeNode('u8', {
+                        transforms: [preOffsetTransformNode(invalid('1]; evil(); [0'), { strategy: 'padded' })],
+                    }),
+                ),
         ],
         [
             'an account signer flag',
             () =>
                 instructionAccountNode({
-                    isSigner: 'false); evil(); (true' as unknown as boolean,
+                    identifier: 'authority',
+                    isSigner: invalid('false); evil(); (true'),
                     isWritable: false,
-                    name: 'authority',
                 }),
         ],
         [
             'an account writable flag',
-            () =>
-                instructionAccountNode({
-                    isSigner: false,
-                    isWritable: 'false' as unknown as boolean,
-                    name: 'authority',
-                }),
+            () => instructionAccountNode({ identifier: 'authority', isSigner: false, isWritable: invalid('false') }),
         ],
         [
             'an account optional flag',
             () =>
                 instructionAccountNode({
-                    isOptional: 'false' as unknown as boolean,
+                    identifier: 'authority',
+                    isOptional: invalid('false'),
                     isSigner: false,
                     isWritable: false,
-                    name: 'authority',
                 }),
         ],
         [
             'a remaining accounts flag',
-            () =>
-                instructionRemainingAccountsNode(argumentValueNode('extras'), {
-                    isWritable: 'false' as unknown as boolean,
-                }),
+            () => instructionRemainingAccountsNode('extras', { isWritable: invalid('false') }),
         ],
     ])('it fails on %s that does not hold a value of its type', (_, getInvalidNode) => {
         // Given an instruction holding a node whose attribute does not match its type, as JSON IDLs may.
@@ -305,11 +332,11 @@ describe('rendered attributes', () => {
         const node = getRootWithInstruction(
             instructionNode({
                 ...(invalidNode.kind === 'instructionAccountNode' ? { accounts: [invalidNode] } : {}),
-                ...(invalidNode.kind === 'instructionArgumentNode' ? { arguments: [invalidNode] } : {}),
+                ...(invalidNode.kind === 'structFieldTypeNode' ? { data: structTypeNode([invalidNode]) } : {}),
                 ...(invalidNode.kind === 'instructionRemainingAccountsNode'
                     ? { remainingAccounts: [invalidNode] }
                     : {}),
-                name: 'initialize',
+                identifier: 'initialize',
             }),
         );
 
@@ -320,28 +347,26 @@ describe('rendered attributes', () => {
 
     test('it identifies the node holding the invalid attribute', () => {
         // Given an instruction with a fixed size given as a string.
-        const invalidNode = fixedSizeTypeNode(stringTypeNode('utf8'), '32' as unknown as number);
+        const invalidNode = fixedSizeTransformNode(invalid('32'));
         const node = getRootWithInstruction(
-            instructionNode({ arguments: [argument(invalidNode)], name: 'initialize' }),
+            getInstructionWithData('initialize', [field(stringTypeNode('utf8', { transforms: [invalidNode] }))]),
         );
 
         // When we render it, then the error points at that node.
         const error = getThrownError(() => visit(node, getRenderMapVisitor()));
         expect(isCodamaError(error, CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE)).toBe(true);
-        expect((error as CodamaError<typeof CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE>).context).toMatchObject({
-            kind: 'fixedSizeTypeNode',
-            node: invalidNode,
-        });
+        const { path } = (error as CodamaError<typeof CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE>).context;
+        expect(path?.[path.length - 1]).toEqual(invalidNode);
     });
 
     test('it treats attributes set to null as absent', () => {
         // Given an account whose optional flag is null, as JSON IDLs may hold. The flag is set after
         // the node is created, since the helper would otherwise default it to false.
-        const account = instructionAccountNode({ isSigner: false, isWritable: false, name: 'authority' });
+        const account = instructionAccountNode({ identifier: 'authority', isSigner: false, isWritable: false });
         const node = getRootWithInstruction(
             instructionNode({
-                accounts: [{ ...account, isOptional: null as unknown as boolean }],
-                name: 'initialize',
+                accounts: [{ ...account, isOptional: invalid(null) }],
+                identifier: 'initialize',
             }),
         );
 
@@ -354,12 +379,16 @@ describe('rendered attributes', () => {
         // Given an instruction whose rendered attributes all hold values of their types.
         const node = getRootWithInstruction(
             instructionNode({
-                accounts: [instructionAccountNode({ isSigner: 'either', isWritable: true, name: 'authority' })],
-                arguments: [
-                    argument(fixedSizeTypeNode(stringTypeNode('utf8'), 4)),
-                    { ...argument(numberTypeNode('u16'), numberValueNode(42)), name: 'amount' as CamelCaseString },
-                ],
-                name: 'initialize',
+                accounts: [instructionAccountNode({ identifier: 'authority', isSigner: 'either', isWritable: true })],
+                data: structTypeNode([
+                    field(stringTypeNode('utf8', { transforms: [fixedSizeTransformNode(4)] })),
+                    structFieldTypeNode({
+                        defaultValue: integerValueNode('42'),
+                        identifier: 'amount',
+                        type: integerTypeNode('u16'),
+                    }),
+                ]),
+                identifier: 'initialize',
             }),
         );
 

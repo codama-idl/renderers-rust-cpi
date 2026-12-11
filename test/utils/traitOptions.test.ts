@@ -1,10 +1,9 @@
 import {
     accountNode,
     definedTypeNode,
-    enumEmptyVariantTypeNode,
-    enumStructVariantTypeNode,
     enumTypeNode,
-    numberTypeNode,
+    enumVariantTypeNode,
+    integerTypeNode,
     structFieldTypeNode,
     structTypeNode,
 } from '@codama/nodes';
@@ -16,13 +15,12 @@ describe('default values', () => {
     test('it defaults to a set of traits for data enums', () => {
         // Given a data enum defined type.
         const node = definedTypeNode({
-            name: 'Command',
+            identifier: 'Command',
             type: enumTypeNode([
-                enumStructVariantTypeNode(
-                    'Play',
-                    structTypeNode([structFieldTypeNode({ name: 'guess', type: numberTypeNode('u16') })]),
-                ),
-                enumEmptyVariantTypeNode('Quit'),
+                enumVariantTypeNode('Play', {
+                    data: structTypeNode([structFieldTypeNode({ identifier: 'guess', type: integerTypeNode('u16') })]),
+                }),
+                enumVariantTypeNode('Quit'),
             ]),
         });
 
@@ -43,8 +41,8 @@ describe('default values', () => {
     test('it defaults to a set of traits for scalar enums', () => {
         // Given a scalar enum defined type.
         const node = definedTypeNode({
-            name: 'Feedback',
-            type: enumTypeNode([enumEmptyVariantTypeNode('Good'), enumEmptyVariantTypeNode('Bad')]),
+            identifier: 'Feedback',
+            type: enumTypeNode([enumVariantTypeNode('Good'), enumVariantTypeNode('Bad')]),
         });
 
         // When we get the traits from the node using the default options.
@@ -65,10 +63,10 @@ describe('default values', () => {
         // Given an account node.
         const node = accountNode({
             data: structTypeNode([
-                structFieldTypeNode({ name: 'x', type: numberTypeNode('u64') }),
-                structFieldTypeNode({ name: 'y', type: numberTypeNode('u64') }),
+                structFieldTypeNode({ identifier: 'x', type: integerTypeNode('u64') }),
+                structFieldTypeNode({ identifier: 'y', type: integerTypeNode('u64') }),
             ]),
-            name: 'Coordinates',
+            identifier: 'Coordinates',
         });
 
         // When we get the traits from the node using the default options.
@@ -89,16 +87,16 @@ describe('default values', () => {
         // Given a defined type node that should use custom traits.
         const node = accountNode({
             data: structTypeNode([
-                structFieldTypeNode({ name: 'x', type: numberTypeNode('u64') }),
-                structFieldTypeNode({ name: 'y', type: numberTypeNode('u64') }),
+                structFieldTypeNode({ identifier: 'x', type: integerTypeNode('u64') }),
+                structFieldTypeNode({ identifier: 'y', type: integerTypeNode('u64') }),
             ]),
-            name: 'Coordinates',
+            identifier: 'Coordinates',
         });
 
         // When we get the traits from the node using the
         // default options with the overrides attribute.
         const { content, imports } = getTraitsFromNode(node, {
-            overrides: { coordinates: ['My', 'special::Traits'] },
+            overrides: { Coordinates: ['My', 'special::Traits'] },
         });
 
         // Then we expect the following traits to be rendered.
@@ -112,16 +110,16 @@ describe('default values', () => {
         // Given a defined type node that should use custom traits.
         const node = accountNode({
             data: structTypeNode([
-                structFieldTypeNode({ name: 'x', type: numberTypeNode('u64') }),
-                structFieldTypeNode({ name: 'y', type: numberTypeNode('u64') }),
+                structFieldTypeNode({ identifier: 'x', type: integerTypeNode('u64') }),
+                structFieldTypeNode({ identifier: 'y', type: integerTypeNode('u64') }),
             ]),
-            name: 'Coordinates',
+            identifier: 'Coordinates',
         });
 
         // When we get the traits from the node using custom traits
         // such that some are part of the feature flag defaults.
         const { content } = getTraitsFromNode(node, {
-            overrides: { coordinates: ['My', 'special::Traits', 'serde::Serialize'] },
+            overrides: { Coordinates: ['My', 'special::Traits', 'serde::Serialize'] },
         });
 
         // Then we expect the following traits to be rendered.
@@ -143,13 +141,12 @@ describe('base traits', () => {
     test('it uses both the base and data enum traits', () => {
         // Given a data enum defined type.
         const node = definedTypeNode({
-            name: 'Command',
+            identifier: 'Command',
             type: enumTypeNode([
-                enumStructVariantTypeNode(
-                    'Play',
-                    structTypeNode([structFieldTypeNode({ name: 'guess', type: numberTypeNode('u16') })]),
-                ),
-                enumEmptyVariantTypeNode('Quit'),
+                enumVariantTypeNode('Play', {
+                    data: structTypeNode([structFieldTypeNode({ identifier: 'guess', type: integerTypeNode('u16') })]),
+                }),
+                enumVariantTypeNode('Quit'),
             ]),
         });
 
@@ -167,8 +164,8 @@ describe('base traits', () => {
     test('it uses both the base and scalar enum traits', () => {
         // Given a scalar enum defined type.
         const node = definedTypeNode({
-            name: 'Feedback',
-            type: enumTypeNode([enumEmptyVariantTypeNode('Good'), enumEmptyVariantTypeNode('Bad')]),
+            identifier: 'Feedback',
+            type: enumTypeNode([enumVariantTypeNode('Good'), enumVariantTypeNode('Bad')]),
         });
 
         // When we get the traits from the node using custom base and scalar enum defaults.
@@ -186,10 +183,10 @@ describe('base traits', () => {
         // Given an account node.
         const node = accountNode({
             data: structTypeNode([
-                structFieldTypeNode({ name: 'x', type: numberTypeNode('u64') }),
-                structFieldTypeNode({ name: 'y', type: numberTypeNode('u64') }),
+                structFieldTypeNode({ identifier: 'x', type: integerTypeNode('u64') }),
+                structFieldTypeNode({ identifier: 'y', type: integerTypeNode('u64') }),
             ]),
-            name: 'Coordinates',
+            identifier: 'Coordinates',
         });
 
         // When we get the traits from the node using custom base and struct defaults.
@@ -206,8 +203,8 @@ describe('base traits', () => {
     test('it never uses traits for type aliases', () => {
         // Given a defined type node that is not an enum or struct.
         const node = definedTypeNode({
-            name: 'Score',
-            type: numberTypeNode('u64'),
+            identifier: 'Score',
+            type: integerTypeNode('u64'),
         });
 
         // When we get the traits from the node such that we have base defaults.
@@ -223,8 +220,8 @@ describe('base traits', () => {
     test('it identifies feature flags under all default traits', () => {
         // Given a scalar enum defined type.
         const node = definedTypeNode({
-            name: 'Feedback',
-            type: enumTypeNode([enumEmptyVariantTypeNode('Good'), enumEmptyVariantTypeNode('Bad')]),
+            identifier: 'Feedback',
+            type: enumTypeNode([enumVariantTypeNode('Good'), enumVariantTypeNode('Bad')]),
         });
 
         // When we get the traits from the node such that:
@@ -251,8 +248,8 @@ describe('base traits', () => {
     test('it renders traits correctly when they are all under feature flags', () => {
         // Given a scalar enum defined type.
         const node = definedTypeNode({
-            name: 'Feedback',
-            type: enumTypeNode([enumEmptyVariantTypeNode('Good'), enumEmptyVariantTypeNode('Bad')]),
+            identifier: 'Feedback',
+            type: enumTypeNode([enumVariantTypeNode('Good'), enumVariantTypeNode('Bad')]),
         });
 
         // When we get the traits from the node such that
@@ -278,8 +275,8 @@ describe('overridden traits', () => {
     test('it replaces all default traits with the overridden traits', () => {
         // Given a scalar enum defined type.
         const node = definedTypeNode({
-            name: 'Feedback',
-            type: enumTypeNode([enumEmptyVariantTypeNode('Good'), enumEmptyVariantTypeNode('Bad')]),
+            identifier: 'Feedback',
+            type: enumTypeNode([enumVariantTypeNode('Good'), enumVariantTypeNode('Bad')]),
         });
 
         // When we get the traits from the node such that:
@@ -288,7 +285,7 @@ describe('overridden traits', () => {
         const { content } = getTraitsFromNode(node, {
             ...RESET_OPTIONS,
             baseDefaults: ['MyBaseTrait'],
-            overrides: { feedback: ['MyFeedbackTrait'] },
+            overrides: { Feedback: ['MyFeedbackTrait'] },
             scalarEnumDefaults: ['MyScalarEnumTrait'],
         });
 
@@ -296,29 +293,28 @@ describe('overridden traits', () => {
         expect(content).toBe(`#[derive(MyFeedbackTrait)]\n`);
     });
 
-    test('it finds traits to override when using pascal case', () => {
+    test('it only finds traits to override whose key matches the identifier exactly', () => {
         // Given a scalar enum defined type.
         const node = definedTypeNode({
-            name: 'Feedback',
-            type: enumTypeNode([enumEmptyVariantTypeNode('Good'), enumEmptyVariantTypeNode('Bad')]),
+            identifier: 'Feedback',
+            type: enumTypeNode([enumVariantTypeNode('Good'), enumVariantTypeNode('Bad')]),
         });
 
-        // When we get the traits from the node such that
-        // we use PascalCase for the type name.
+        // When we get the traits from the node using a key with a different casing.
         const { content } = getTraitsFromNode(node, {
             ...RESET_OPTIONS,
-            overrides: { Feedback: ['MyFeedbackTrait'] },
+            overrides: { feedback: ['MyFeedbackTrait'] },
         });
 
-        // Then we still expect the custom feedback traits to be rendered.
-        expect(content).toBe(`#[derive(MyFeedbackTrait)]\n`);
+        // Then we expect the override to be ignored.
+        expect(content).not.toContain('MyFeedbackTrait');
     });
 
     test('it identifies feature flags under all overridden traits', () => {
         // Given a scalar enum defined type.
         const node = definedTypeNode({
-            name: 'Feedback',
-            type: enumTypeNode([enumEmptyVariantTypeNode('Good'), enumEmptyVariantTypeNode('Bad')]),
+            identifier: 'Feedback',
+            type: enumTypeNode([enumVariantTypeNode('Good'), enumVariantTypeNode('Bad')]),
         });
 
         // When we get the traits from the node such that:
@@ -327,7 +323,7 @@ describe('overridden traits', () => {
         const { content } = getTraitsFromNode(node, {
             ...RESET_OPTIONS,
             featureFlags: { custom: ['MyFeedbackTrait'] },
-            overrides: { feedback: ['MyFeedbackTrait', 'MyNonFeatureTrait'] },
+            overrides: { Feedback: ['MyFeedbackTrait', 'MyNonFeatureTrait'] },
         });
 
         // Then we expect some of the overridden traits to be rendered under feature flags.
@@ -341,8 +337,8 @@ describe('fully qualified name traits', () => {
     test('it can use fully qualified names for traits instead of importing them', () => {
         // Given a scalar enum defined type.
         const node = definedTypeNode({
-            name: 'Feedback',
-            type: enumTypeNode([enumEmptyVariantTypeNode('Good'), enumEmptyVariantTypeNode('Bad')]),
+            identifier: 'Feedback',
+            type: enumTypeNode([enumVariantTypeNode('Good'), enumVariantTypeNode('Bad')]),
         });
 
         // When we get the traits from the node such that we use fully qualified names.

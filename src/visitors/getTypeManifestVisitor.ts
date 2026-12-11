@@ -1,18 +1,16 @@
 import { CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE, CodamaError } from '@codama/errors';
+import { pascalCase, snakeCase } from '@codama/fragments/casing';
 import {
     arrayTypeNode,
     CountNode,
     definedTypeNode,
     fixedCountNode,
+    integerTypeNode,
     isNode,
-    NumberTypeNode,
-    numberTypeNode,
-    pascalCase,
     prefixedCountNode,
     REGISTERED_TYPE_NODE_KINDS,
     remainderCountNode,
-    resolveNestedTypeNode,
-    snakeCase,
+    tupleTypeNode,
 } from '@codama/nodes';
 import { extendVisitor, mergeVisitor, pipe, visit } from '@codama/visitors-core';
 
@@ -22,6 +20,7 @@ import {
     fragment,
     getDocblockFragment,
     GetImportFromFunction,
+    getSize,
     GetTraitsFromNodeFunction,
     mergeFragments,
 } from '../utils';
@@ -43,7 +42,6 @@ export function getTypeManifestVisitor(options: {
     let parentName: string | null = options.parentName ?? null;
     let nestedStruct: boolean = options.nestedStruct ?? false;
     let inlineStruct: boolean = false;
-    let parentSize: NumberTypeNode | number | null = null;
 
     return pipe(
         mergeVisitor(
@@ -54,7 +52,7 @@ export function getTypeManifestVisitor(options: {
         v =>
             extendVisitor(v, {
                 visitAccount(account, { self }) {
-                    parentName = pascalCase(account.name);
+                    parentName = pascalCase(account.identifier);
                     const manifest = visit(account.data, self);
                     const traits = getTraitsFromNode(account);
                     parentName = null;
@@ -76,8 +74,7 @@ export function getTypeManifestVisitor(options: {
                 },
 
                 visitBooleanType(booleanType) {
-                    const resolvedSize = resolveNestedTypeNode(booleanType.size);
-                    if (resolvedSize.format === 'u8' && resolvedSize.endian === 'le') {
+                    if (booleanType.size.format === 'u8' && booleanType.size.endian !== 'be') {
                         return { nestedStructs: [], type: fragment`bool` };
                     }
 
@@ -85,32 +82,37 @@ export function getTypeManifestVisitor(options: {
                     throw new Error('Bool size currently not supported.');
                 },
 
-                visitBytesType(_bytesType, { self }) {
+                visitBytesType(bytesType, { self }) {
+                    const size = getSize(bytesType);
                     let arraySize: CountNode = remainderCountNode();
-                    if (typeof parentSize === 'number') {
-                        arraySize = fixedCountNode(parentSize);
-                    } else if (parentSize && typeof parentSize === 'object') {
-                        arraySize = prefixedCountNode(parentSize);
+                    if (typeof size === 'number') {
+                        arraySize = fixedCountNode(size);
+                    } else if (size) {
+                        arraySize = prefixedCountNode(size);
                     }
-                    const arrayType = arrayTypeNode(numberTypeNode('u8'), arraySize);
+                    const arrayType = arrayTypeNode(integerTypeNode('u8'), arraySize);
                     return visit(arrayType, self);
                 },
 
+                visitDateTimeType(dateTimeType, { self }) {
+                    return visit(dateTimeType.number, self);
+                },
+
                 visitDefinedType(definedType, { self }) {
-                    parentName = pascalCase(definedType.name);
+                    parentName = pascalCase(definedType.identifier);
                     const manifest = visit(definedType.type, self);
                     const traits = getTraitsFromNode(definedType);
                     parentName = null;
 
                     const renderedType = isNode(definedType.type, ['enumTypeNode', 'structTypeNode'])
                         ? manifest.type
-                        : fragment`pub type ${pascalCase(definedType.name)} = ${manifest.type};`;
+                        : fragment`pub type ${pascalCase(definedType.identifier)} = ${manifest.type};`;
 
                     return { ...manifest, type: fragment`${traits}${renderedType}` };
                 },
 
                 visitDefinedTypeLink(node) {
-                    const pascalCaseDefinedType = pascalCase(node.name);
+                    const pascalCaseDefinedType = pascalCase(node.identifier);
                     const importFrom = getImportFrom(node);
                     return {
                         nestedStructs: [],
@@ -120,56 +122,8 @@ export function getTypeManifestVisitor(options: {
                     };
                 },
 
-                visitEnumEmptyVariantType(enumEmptyVariantType) {
-                    const name = pascalCase(enumEmptyVariantType.name);
-                    return { nestedStructs: [], type: fragment`${name},` };
-                },
-
-                visitEnumStructVariantType(enumStructVariantType, { self }) {
-                    const name = pascalCase(enumStructVariantType.name);
-                    const originalParentName = parentName;
-
-                    if (!originalParentName) {
-                        throw new Error('Enum struct variant type must have a parent name.');
-                    }
-
-                    inlineStruct = true;
-                    parentName = pascalCase(originalParentName) + name;
-                    const typeManifest = visit(enumStructVariantType.struct, self);
-                    inlineStruct = false;
-                    parentName = originalParentName;
-
-                    return {
-                        ...typeManifest,
-                        type: fragment`${name} ${typeManifest.type},`,
-                    };
-                },
-
-                visitEnumTupleVariantType(enumTupleVariantType, { self }) {
-                    const name = pascalCase(enumTupleVariantType.name);
-                    const originalParentName = parentName;
-
-                    if (!originalParentName) {
-                        throw new Error('Enum struct variant type must have a parent name.');
-                    }
-
-                    parentName = pascalCase(originalParentName) + name;
-                    const childManifest = visit(enumTupleVariantType.tuple, self);
-                    parentName = originalParentName;
-
-                    let derive = '';
-                    if (childManifest.type.content === '(Pubkey)') {
-                        derive =
-                            '#[cfg_attr(feature = "serde", serde(with = "serde_with::As::<serde_with::DisplayFromStr>"))]\n';
-                    } else if (childManifest.type.content === '(Vec<Pubkey>)') {
-                        derive =
-                            '#[cfg_attr(feature = "serde", serde(with = "serde_with::As::<Vec<serde_with::DisplayFromStr>>"))]\n';
-                    }
-
-                    return {
-                        ...childManifest,
-                        type: fragment`${derive}${name}${childManifest.type},`,
-                    };
+                visitDurationType(durationType, { self }) {
+                    return visit(durationType.number, self);
                 },
 
                 visitEnumType(enumType, { self }) {
@@ -188,11 +142,78 @@ export function getTypeManifestVisitor(options: {
                     };
                 },
 
-                visitFixedSizeType(fixedSizeType, { self }) {
-                    parentSize = fixedSizeType.size;
-                    const manifest = visit(fixedSizeType.type, self);
-                    parentSize = null;
-                    return manifest;
+                visitEnumVariantType(enumVariantType, { self }) {
+                    const name = pascalCase(enumVariantType.identifier);
+                    const data = enumVariantType.data;
+                    if (!data) {
+                        return { nestedStructs: [], type: fragment`${name},` };
+                    }
+
+                    const originalParentName = parentName;
+                    if (!originalParentName) {
+                        throw new Error('Enum struct variant type must have a parent name.');
+                    }
+
+                    if (isNode(data, 'structTypeNode')) {
+                        inlineStruct = true;
+                        parentName = pascalCase(originalParentName) + name;
+                        const typeManifest = visit(data, self);
+                        inlineStruct = false;
+                        parentName = originalParentName;
+
+                        return {
+                            ...typeManifest,
+                            type: fragment`${name} ${typeManifest.type},`,
+                        };
+                    }
+
+                    // Any data other than a struct or a tuple is rendered as a tuple of one item.
+                    parentName = pascalCase(originalParentName) + name;
+                    const childManifest = visit(isNode(data, 'tupleTypeNode') ? data : tupleTypeNode([data]), self);
+                    parentName = originalParentName;
+
+                    let derive = '';
+                    if (childManifest.type.content === '(Pubkey)') {
+                        derive =
+                            '#[cfg_attr(feature = "serde", serde(with = "serde_with::As::<serde_with::DisplayFromStr>"))]\n';
+                    } else if (childManifest.type.content === '(Vec<Pubkey>)') {
+                        derive =
+                            '#[cfg_attr(feature = "serde", serde(with = "serde_with::As::<Vec<serde_with::DisplayFromStr>>"))]\n';
+                    }
+
+                    return {
+                        ...childManifest,
+                        type: fragment`${derive}${name}${childManifest.type},`,
+                    };
+                },
+
+                visitFixedPointType(fixedPointType, { self }) {
+                    return visit(fixedPointType.number, self);
+                },
+
+                visitFloatType(floatType) {
+                    if (floatType.endian === 'be') {
+                        // TODO: Add to the Rust validator.
+                        throw new Error('Number endianness currently not supported.');
+                    }
+
+                    return { nestedStructs: [], type: fragment`${floatType.format}` };
+                },
+
+                visitIntegerType(integerType) {
+                    if (integerType.endian === 'be') {
+                        // TODO: Add to the Rust validator.
+                        throw new Error('Number endianness currently not supported.');
+                    }
+
+                    if (integerType.format === 'shortU16') {
+                        return {
+                            nestedStructs: [],
+                            type: addFragmentImports(fragment`ShortU16`, ['solana_program::short_vec::ShortU16']),
+                        };
+                    }
+
+                    return { nestedStructs: [], type: fragment`${integerType.format}` };
                 },
 
                 visitMapType(mapType, { self }) {
@@ -207,27 +228,10 @@ export function getTypeManifestVisitor(options: {
                     };
                 },
 
-                visitNumberType(numberType) {
-                    if (numberType.endian !== 'le') {
-                        // TODO: Add to the Rust validator.
-                        throw new Error('Number endianness currently not supported.');
-                    }
-
-                    if (numberType.format === 'shortU16') {
-                        return {
-                            nestedStructs: [],
-                            type: addFragmentImports(fragment`ShortU16`, ['solana_program::short_vec::ShortU16']),
-                        };
-                    }
-
-                    return { nestedStructs: [], type: fragment`${numberType.format}` };
-                },
-
                 visitOptionType(optionType, { self }) {
                     const childManifest = visit(optionType.item, self);
 
-                    const optionPrefix = resolveNestedTypeNode(optionType.prefix);
-                    if (optionPrefix.format === 'u8' && optionPrefix.endian === 'le') {
+                    if (optionType.prefix.format === 'u8' && optionType.prefix.endian !== 'be') {
                         return {
                             ...childManifest,
                             type: fragment`Option<${childManifest.type}>`,
@@ -246,7 +250,7 @@ export function getTypeManifestVisitor(options: {
                 },
 
                 visitRemainderOptionType(node) {
-                    throw new CodamaError(CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE, { kind: node.kind, node });
+                    throw new CodamaError(CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE, { path: [node] });
                 },
 
                 visitSetType(setType, { self }) {
@@ -259,30 +263,24 @@ export function getTypeManifestVisitor(options: {
                     };
                 },
 
-                visitSizePrefixType(sizePrefixType, { self }) {
-                    parentSize = resolveNestedTypeNode(sizePrefixType.prefix);
-                    const manifest = visit(sizePrefixType.type, self);
-                    parentSize = null;
-                    return manifest;
-                },
-
-                visitStringType() {
-                    if (!parentSize) {
+                visitStringType(stringType) {
+                    const size = getSize(stringType);
+                    if (!size) {
                         return { nestedStructs: [], type: fragment`str` };
                     }
 
-                    if (typeof parentSize === 'number') {
-                        return { nestedStructs: [], type: fragment`[u8; ${parentSize}]` };
+                    if (typeof size === 'number') {
+                        return { nestedStructs: [], type: fragment`[u8; ${size}]` };
                     }
 
-                    if (isNode(parentSize, 'numberTypeNode') && parentSize.endian === 'le') {
-                        switch (parentSize.format) {
+                    if (size.endian !== 'be') {
+                        switch (size.format) {
                             case 'u32':
                                 return { nestedStructs: [], type: fragment`String` };
                             case 'u8':
                             case 'u16':
                             case 'u64': {
-                                const prefix = parentSize.format.toUpperCase();
+                                const prefix = size.format.toUpperCase();
                                 return {
                                     nestedStructs: [],
                                     type: addFragmentImports(fragment`${prefix}PrefixString`, [
@@ -291,12 +289,12 @@ export function getTypeManifestVisitor(options: {
                                 };
                             }
                             default:
-                                throw new Error(`String size not supported: ${parentSize.format}`);
+                                throw new Error(`String size not supported: ${size.format}`);
                         }
                     }
 
                     // TODO: Add to the Rust validator.
-                    throw new Error(`String size currently not supported: ${parentSize.format}`);
+                    throw new Error(`String size currently not supported: ${size.format}`);
                 },
 
                 visitStructFieldType(structFieldType, { self }) {
@@ -308,7 +306,7 @@ export function getTypeManifestVisitor(options: {
                         throw new Error('Struct field type must have a parent name.');
                     }
 
-                    parentName = pascalCase(originalParentName) + pascalCase(structFieldType.name);
+                    parentName = pascalCase(originalParentName) + pascalCase(structFieldType.identifier);
                     nestedStruct = true;
                     inlineStruct = false;
 
@@ -318,9 +316,10 @@ export function getTypeManifestVisitor(options: {
                     inlineStruct = originalInlineStruct;
                     nestedStruct = originalNestedStruct;
 
-                    const fieldName = snakeCase(structFieldType.name);
-                    const docs = getDocblockFragment(structFieldType.docs ?? [], true);
-                    const resolvedNestedType = resolveNestedTypeNode(structFieldType.type);
+                    const fieldName = snakeCase(structFieldType.identifier);
+                    const docs = getDocblockFragment(structFieldType.docs, true);
+                    const resolvedNestedType = structFieldType.type;
+                    const fieldSize = getSize(structFieldType.type);
 
                     let derive = '';
                     if (fieldManifest.type.content === 'Pubkey') {
@@ -334,8 +333,8 @@ export function getTypeManifestVisitor(options: {
                             isNode(resolvedNestedType.count, 'fixedCountNode') &&
                             resolvedNestedType.count.value > 32) ||
                         (isNode(resolvedNestedType, ['bytesTypeNode', 'stringTypeNode']) &&
-                            isNode(structFieldType.type, 'fixedSizeTypeNode') &&
-                            structFieldType.type.size > 32)
+                            typeof fieldSize === 'number' &&
+                            fieldSize > 32)
                     ) {
                         derive =
                             '#[cfg_attr(feature = "serde", serde(with = "serde_with::As::<serde_with::Bytes>"))]\n';
@@ -362,7 +361,7 @@ export function getTypeManifestVisitor(options: {
 
                     if (nestedStruct) {
                         const nestedTraits = getTraitsFromNode(
-                            definedTypeNode({ name: originalParentName, type: structType }),
+                            definedTypeNode({ identifier: originalParentName, type: structType }),
                         );
                         return {
                             ...mergedManifest,
@@ -398,7 +397,7 @@ export function getTypeManifestVisitor(options: {
                 },
 
                 visitZeroableOptionType(node) {
-                    throw new CodamaError(CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE, { kind: node.kind, node });
+                    throw new CodamaError(CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE, { path: [node] });
                 },
             }),
     );

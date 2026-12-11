@@ -1,11 +1,11 @@
 import { CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE, CodamaError } from '@codama/errors';
-import type { Node, NodeKind } from '@codama/nodes';
+import { decimalString, integerString, isNode, type Node, type NodeKind } from '@codama/nodes';
+import type { NodePath } from '@codama/visitors-core';
 
 type AttributeRule = (value: unknown) => boolean;
 
 const isInteger: AttributeRule = value => Number.isSafeInteger(value);
 const isNonNegativeInteger: AttributeRule = value => Number.isSafeInteger(value) && (value as number) >= 0;
-const isNumber: AttributeRule = value => typeof value === 'number' && Number.isFinite(value);
 const isBoolean: AttributeRule = value => typeof value === 'boolean';
 const isBooleanOrEither: AttributeRule = value => typeof value === 'boolean' || value === 'either';
 /** Lets an optional attribute be `null`, which JSON IDLs may use for absent values. */
@@ -17,8 +17,21 @@ const isOneOf =
     (...values: string[]): AttributeRule =>
     value =>
         typeof value === 'string' && values.includes(value);
+const matches =
+    (assertString: (value: string) => unknown): AttributeRule =>
+    value => {
+        if (typeof value !== 'string') return false;
+        try {
+            assertString(value);
+            return true;
+        } catch {
+            return false;
+        }
+    };
 
-const NUMBER_FORMATS = ['f32', 'f64', 'i8', 'i16', 'i32', 'i64', 'i128', 'shortU16', 'u8', 'u16', 'u32', 'u64', 'u128'];
+const isFiniteDecimal: AttributeRule = value => matches(decimalString)(value) && Number.isFinite(Number(value));
+
+const INTEGER_FORMATS = ['i8', 'i16', 'i32', 'i64', 'i128', 'shortU16', 'u8', 'u16', 'u32', 'u64', 'u128'];
 
 /**
  * The attributes of nodes that are written into generated code as they are, e.g. numbers
@@ -32,7 +45,9 @@ const NUMBER_FORMATS = ['f32', 'f64', 'i8', 'i16', 'i32', 'i64', 'i128', 'shortU
 const ATTRIBUTE_RULES: Partial<Record<NodeKind, Record<string, AttributeRule>>> = {
     booleanValueNode: { boolean: isBoolean },
     fixedCountNode: { value: isNonNegativeInteger },
-    fixedSizeTypeNode: { size: isNonNegativeInteger },
+    fixedSizeTransformNode: { size: isNonNegativeInteger },
+    floatTypeNode: { format: isOneOf('f32', 'f64') },
+    floatValueNode: { value: isFiniteDecimal },
     instructionAccountNode: {
         isOptional: optional(isBoolean),
         isSigner: optional(isBooleanOrEither),
@@ -43,10 +58,10 @@ const ATTRIBUTE_RULES: Partial<Record<NodeKind, Record<string, AttributeRule>>> 
         isSigner: optional(isBooleanOrEither),
         isWritable: optional(isBoolean),
     },
-    numberTypeNode: { format: isOneOf(...NUMBER_FORMATS) },
-    numberValueNode: { number: isNumber },
-    postOffsetTypeNode: { offset: isInteger },
-    preOffsetTypeNode: { offset: isInteger },
+    integerTypeNode: { format: isOneOf(...INTEGER_FORMATS) },
+    integerValueNode: { value: matches(integerString) },
+    postOffsetTransformNode: { offset: isInteger },
+    preOffsetTransformNode: { offset: isInteger },
 };
 
 /**
@@ -58,27 +73,41 @@ const ATTRIBUTE_RULES: Partial<Record<NodeKind, Record<string, AttributeRule>>> 
  * compile or, worse, code that was not described by the IDL.
  *
  * @param node - The root of the tree to validate, e.g. a root node.
- * @throws `CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE` with the first node holding an invalid attribute.
+ * @param path - The path of the node, to report errors at.
+ * @throws `CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE` with the path of the first node holding
+ * an invalid attribute.
  *
  * @example
  * ```ts
  * assertValidRenderedAttributes(root);
  * ```
  */
-export function assertValidRenderedAttributes(node: Node): void {
+export function assertValidRenderedAttributes(node: Node, path: NodePath = []): void {
+    const nodePath: NodePath = [...path, node];
     const rules = ATTRIBUTE_RULES[node.kind] ?? {};
-    Object.entries(node).forEach(([key, value]) => {
-        const rule = rules[key];
-        if (value !== undefined && rule && !rule(value)) {
-            throw new CodamaError(CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE, { kind: node.kind, node });
+    Object.entries(rules).forEach(([key, rule]) => {
+        const value = (node as unknown as Record<string, unknown>)[key];
+        if (value !== undefined && !rule(value)) {
+            throw new CodamaError(CODAMA_ERROR__RENDERERS__UNSUPPORTED_NODE, { path: nodePath });
         }
     });
-    Object.values(node).forEach(value => {
-        const children: unknown[] = Array.isArray(value) ? value : [value];
-        children.filter(isNodeObject).forEach(assertValidRenderedAttributes);
-    });
+    getRenderedChildren(node)
+        .filter(isNodeObject)
+        .forEach(child => assertValidRenderedAttributes(child, nodePath));
 }
 
+/**
+ * The values of a node that may hold child nodes. The payloads of plugins are opaque and
+ * left alone, since this renderer does not render them.
+ */
+function getRenderedChildren(node: Node): unknown[] {
+    if (isNode(node, 'pluginNode')) return node.plugins ?? [];
+    return Object.values(node as object).flatMap((value: unknown): unknown[] =>
+        Array.isArray(value) ? value : [value],
+    );
+}
+
+/** Whether a value is a node, i.e. an object with a `kind`, e.g. within an IDL loaded from JSON. */
 function isNodeObject(value: unknown): value is Node {
     return typeof value === 'object' && value !== null && typeof (value as { kind?: unknown }).kind === 'string';
 }
